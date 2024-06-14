@@ -27,9 +27,38 @@ def half_exterior() -> Part:
             gobox_height/2+box_wall,
             align=(Align.CENTER, Align.CENTER, Align.MIN))
         fillet(gobox.edges().filter_by(Axis.Z), gobox_radius+box_wall)
-        chamfer(gobox.faces().sort_by(Axis.Z)[-1].edges(), box_wall/2)
+        chamfer(gobox.faces().sort_by(Axis.Z)[-1].edges(), box_wall)
+        with BuildPart(mode=Mode.SUBTRACT):
+            add(half_ring(cut=True))
+        with BuildPart(Plane.XY.offset(-box_wall)):
+            add(half_ring())
+
     part = gobox.part
     return part
+
+def half_ring(cut=False) -> Part:
+    adjustor = tolerance if cut else -tolerance
+    with BuildPart() as exterior:
+        Box(gobox_depth+box_wall*2,gobox_width+box_wall*2,
+            box_wall,
+            align=(Align.CENTER, Align.CENTER, Align.MIN))
+        fillet(exterior.edges().filter_by(Axis.Z), gobox_radius+box_wall)
+        with BuildPart(mode=Mode.SUBTRACT) as interior:
+            Box(gobox_depth+box_wall-adjustor,gobox_width+box_wall-adjustor,
+                box_wall,
+                align=(Align.CENTER, Align.CENTER, Align.MIN))
+            fillet(interior.edges().filter_by(Axis.Z), gobox_radius+(box_wall-adjustor)/2)
+            Box(gobox_depth*2,gobox_width*2,
+                box_wall,
+                align=(Align.MIN, Align.CENTER, Align.MIN))
+            Box(gobox_depth-gobox_radius*2, gobox_width*2,
+                box_wall,
+                align=(Align.CENTER, Align.CENTER, Align.MIN))
+    part = exterior.part
+    if cut:
+        part = part.mirror(Plane.ZY)
+    part.label="half ring"
+    return part        
 
 def top_part():
     with BuildPart() as half_case:
@@ -42,6 +71,20 @@ def top_part():
             add(tongue(inside=True))
     part = half_case.part.rotate(Axis.Y, 180).move(Location((0,0,gobox_height/2+box_wall)))
     return part
+
+def newtongue(inside=False):
+    adjustor = tolerance if inside else -tolerance
+    with BuildPart() as lofted:
+        Box(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, box_wall, align=(Align.CENTER, Align.MIN, Align.MIN))
+        fillet(lofted.faces().sort_by(Axis.Y)[-1].edges().filter_by(Axis.Z), gobox_radius/2)
+    for x in lofted.faces()-lofted.faces().filter_by(Axis.Z)-lofted.faces().sort_by(Axis.Y)[0:1]:
+        print(x)
+        extrude(x, amount=box_wall/2, taper=45)
+    show(lofted, lofted.faces()-lofted.faces().filter_by(Axis.Z)-lofted.faces().sort_by(Axis.Y)[0:1])
+    part = lofted.part
+    part.label = "groove" if inside else "tongue"
+    return part
+
 
 def tongue(inside=False):
     adjustor = tolerance if inside else -tolerance
