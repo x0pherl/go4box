@@ -74,9 +74,10 @@ def top_part():
     return part
 
 def newtongue(inside=False):
-    adjustor = clip_tolerance if inside else -clip_tolerance
+    clip_adjustor = clip_tolerance if inside else -clip_tolerance
+    side_adjustor = box_tolerance if inside else -box_tolerance
     with BuildPart() as lofted:
-        Box(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, box_wall, align=(Align.CENTER, Align.MIN, Align.MIN))
+        Box(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, box_wall, align=(Align.CENTER, Align.MIN, Align.MIN))
         fillet(lofted.faces().sort_by(Axis.Y)[-1].edges().filter_by(Axis.Z), gobox_radius/2)
     for x in lofted.faces()-lofted.faces().filter_by(Axis.Z)-lofted.faces().sort_by(Axis.Y)[0:1]:
         print(x)
@@ -86,45 +87,46 @@ def newtongue(inside=False):
     part.label = "groove" if inside else "tongue"
     return part
 
-
 def tongue(inside=False):
-    adjustor = clip_tolerance if inside else -clip_tolerance
+    clip_adjustor = clip_tolerance if inside else -clip_tolerance
+    side_adjustor = box_tolerance if inside else -box_tolerance
+    
     with BuildPart() as lofted:
         with BuildPart() as layer1:
             with BuildSketch() as base:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
                 fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
             with BuildSketch(Plane.XY.offset(box_wall/4)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
                 fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
             loft()
         with BuildPart() as layer2:
             with BuildSketch(Plane.XY.offset(box_wall/4)) as base:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
                 fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
             with BuildSketch(Plane.XY.offset(box_wall/2)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor-box_wall/2, gobox_height/4+adjustor-box_wall/4, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor-box_wall/2, gobox_height/4+side_adjustor-box_wall/4, align=(Align.CENTER, Align.MIN))
                 fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2-box_wall/8)
             loft()
         with BuildPart() as layer3:
             with BuildSketch(Plane.XY.offset(box_wall/2)) as base:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor-box_wall/2, gobox_height/4+adjustor-box_wall/4, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor-box_wall/2, gobox_height/4+side_adjustor-box_wall/4, align=(Align.CENTER, Align.MIN))
                 fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2-box_wall/8)
             with BuildSketch(Plane.XY.offset(box_wall*.75)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
                 fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
             loft()
         with BuildPart() as layer4:
             with BuildSketch(Plane.XY.offset(box_wall*.75)) as base:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
                 fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
             with BuildSketch(Plane.XY.offset(box_wall)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, align=(Align.CENTER, Align.MIN))
+                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
                 fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
             loft()
         with BuildPart(Location((0,box_wall*3,box_wall/2))) as dots:
-            with GridLocations(gobox_depth-gobox_radius*2+adjustor-box_wall/2,0,2,1):
-                Sphere(radius=box_wall/3+adjustor)
+            with GridLocations(gobox_depth-gobox_radius*2+side_adjustor-box_wall/2,0,2,1):
+                Sphere(radius=box_wall/3+clip_adjustor)
 
 
     part = lofted.part.rotate(Axis.X,-90)
