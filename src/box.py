@@ -10,7 +10,8 @@ gobox_height = 94.5 #94
 gobox_radius = 10
 gobox_hook_width =15
 box_wall = 2.5
-tolerance = 0
+box_tolerance = 0
+clip_tolerance = .1
 
 def half_go(offset_by=0) -> Part:
     with BuildPart() as gobox:
@@ -37,7 +38,7 @@ def half_exterior() -> Part:
     return part
 
 def half_ring(cut=False) -> Part:
-    adjustor = tolerance if cut else -tolerance
+    adjustor = box_tolerance if cut else -box_tolerance
     with BuildPart() as exterior:
         Box(gobox_depth+box_wall*2,gobox_width+box_wall*2,
             box_wall,
@@ -56,7 +57,7 @@ def half_ring(cut=False) -> Part:
                 align=(Align.CENTER, Align.CENTER, Align.MIN))
     part = exterior.part
     if cut:
-        part = part.mirror(Plane.ZY)
+        part = part.rotate(Axis.Z, 180)
     part.label="half ring"
     return part        
 
@@ -73,7 +74,7 @@ def top_part():
     return part
 
 def newtongue(inside=False):
-    adjustor = tolerance if inside else -tolerance
+    adjustor = clip_tolerance if inside else -clip_tolerance
     with BuildPart() as lofted:
         Box(gobox_depth-gobox_radius*2+adjustor, gobox_height/4+adjustor, box_wall, align=(Align.CENTER, Align.MIN, Align.MIN))
         fillet(lofted.faces().sort_by(Axis.Y)[-1].edges().filter_by(Axis.Z), gobox_radius/2)
@@ -87,7 +88,7 @@ def newtongue(inside=False):
 
 
 def tongue(inside=False):
-    adjustor = tolerance if inside else -tolerance
+    adjustor = clip_tolerance if inside else -clip_tolerance
     with BuildPart() as lofted:
         with BuildPart() as layer1:
             with BuildSketch() as base:
@@ -123,7 +124,7 @@ def tongue(inside=False):
             loft()
         with BuildPart(Location((0,box_wall*3,box_wall/2))) as dots:
             with GridLocations(gobox_depth-gobox_radius*2+adjustor-box_wall/2,0,2,1):
-                Sphere(radius=box_wall/3+tolerance)
+                Sphere(radius=box_wall/3+adjustor)
 
 
     part = lofted.part.rotate(Axis.X,-90)
@@ -132,9 +133,9 @@ def tongue(inside=False):
 
 def bottom_part() -> Part:
     with BuildPart() as bottom:
-        add(top_part())
-        with BuildPart(Location((0,gobox_width/2+box_wall,0), (45,0,0)), mode=Mode.SUBTRACT) as cut:
-            Box(gobox_hook_width, gobox_depth/2, gobox_height)
+        add(top_part().mirror(Plane.YZ))
+        with BuildPart(Location((0,gobox_width/2+box_wall,0), (0,0,0)), mode=Mode.SUBTRACT) as cut:
+            Box(gobox_hook_width, gobox_hook_width, gobox_hook_width, align=(Align.CENTER, Align.MAX, Align.MIN))
         cut_edges = bottom.edges().filter_by_position(Axis.Y, minimum=gobox_width/2-(gobox_depth-gobox_radius*2), maximum=gobox_width/2+box_wall).filter_by_position(Axis.X, minimum=-gobox_hook_width/2-.1, maximum=gobox_hook_width/2+.1).filter_by_position(Axis.Z, minimum=-1, maximum=gobox_hook_width*2)
         fillet(cut_edges, bottom.part.max_fillet(cut_edges, max_iterations=100))
     part = bottom.part
