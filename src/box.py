@@ -1,151 +1,130 @@
 from build123d import (export_stl,Box,BuildPart,fillet,
         offset,add,Mode,Plane,Part, Location, Align, Rectangle,
-        BuildSketch, extrude, loft, Axis, Cylinder, Select,
-        Circle,GeomType, chamfer, Sphere, GridLocations)
-from ocp_vscode import show
+        BuildSketch, extrude, loft, Axis, Cylinder, Select,pack,
+        Circle, Compound, GeomType, chamfer,section, Sphere, GridLocations, Sketch)
+from ocp_vscode import show, Camera
+from fb_library import divot
 
 gobox_depth = 43 #42
 gobox_width = 75.5 #78 (measures with 3mm space)
-gobox_height = 94.5 #94
+gobox_height = 96.5 # 94.5 #94
 gobox_radius = 10
 gobox_hook_width =15
-box_wall = 2.5
+
+box_slide_tolerance = .05
+box_divot_radius = 1
+box_wall = 3 # 2.5
 box_tolerance = 0
 clip_tolerance = .1
 
-def half_go(offset_by=0) -> Part:
-    with BuildPart() as gobox:
-        Box(gobox_depth+offset_by*2,gobox_width+offset_by*2,
-            gobox_height/2+offset_by,
-            align=(Align.CENTER, Align.CENTER, Align.MIN))
-        fillet(gobox.faces().sort_by(Axis.Z)[-1].edges()+gobox.edges().filter_by(Axis.Z), gobox_radius+offset_by)
-    part = gobox.part
-    return part
+def slider_template(sketch: Sketch, wall_thickness: float = 2, tolerance=0.2, x_straighten_distance:float=0, divot_radius=0, cut_template=True) -> Part:
+    """
+    Create a slider part based on a sketch.
+    """
+    with BuildPart() as slider_part:
+        with BuildSketch() as top_sketch:
+            offset(sketch, amount=-tolerance)
+        extrude(top_sketch.sketch, amount=-wall_thickness+tolerance, taper=-22.5)
+        cross_section = section(obj=slider_part.part, section_by=Plane.XZ.offset(slider_part.part.bounding_box().max.Y - x_straighten_distance))
+        add(extrude(cross_section, amount=x_straighten_distance*2))
+        if divot_radius > 0:
+            with BuildPart(Location((0, sketch.bounding_box().min.Y-wall_thickness/2, -wall_thickness+tolerance),(180,0,0)), mode=Mode.ADD):
+                add(divot(radius=divot_radius, positive=(not cut_template), extend_base=True))
 
-def half_exterior() -> Part:
+    return slider_part.part
+        
+    
+    return slider_part.part
+
+def slide_lid(part: Part, wall_thickness: float = 2, tolerance=0.15, top_offset: float=0, thumb_radius: float=5, x_straighten_distance:float=0, divot_radius=0) -> Part:
+    
+    cross_section = section(obj=part, section_by=Plane.XY.offset(part.bounding_box().max.Z - top_offset))
+    lid_template = slider_template(cross_section, wall_thickness, tolerance=tolerance, x_straighten_distance=x_straighten_distance, divot_radius=divot_radius, cut_template=False)
+
+    extrusion_height = part.bounding_box().max.Z - top_offset - wall_thickness
+    with BuildPart() as lid_part:
+        add(part)
+        add(lid_template.move(Location((0, 0, extrusion_height+wall_thickness))), mode=Mode.INTERSECT)
+
+        if thumb_radius > 0:
+            with BuildPart(Location((0, lid_part.part.bounding_box().min.Y + thumb_radius+ wall_thickness, part.bounding_box().max.Z+wall_thickness/4)), mode=Mode.SUBTRACT):
+                Cylinder(radius=thumb_radius, arc_size=180, height=wall_thickness, rotation=(15,0,0))
+
+    
+    lid_part.part.label = "lid"
+
+    return lid_part.part.move(Location((0,0,0), (0,180,0)))   
+
+# todo - handle top_offset for big fat slinding bits
+def slide_box(part: Part, wall_thickness: float = 2, top_offset: float=0, thumb_radius:float=5, x_straighten_distance: float=0) -> Compound:
+    
+    cross_section = section(obj=part, section_by=Plane.XY.offset(part.bounding_box().max.Z - top_offset))
+    lid_template = slider_template(cross_section, wall_thickness, tolerance=0, x_straighten_distance=x_straighten_distance, divot_radius=box_divot_radius)
+
+    extrusion_height = part.bounding_box().max.Z - top_offset - wall_thickness
+    with BuildPart() as box_part:
+        add(part)
+        extrude(box_part.faces().sort_by(Axis.Z)[-1], amount=-extrusion_height, mode=Mode.SUBTRACT)
+        add(lid_template.move(Location((0, 0, extrusion_height+wall_thickness))), mode=Mode.SUBTRACT)
+    box_part.part.label = "box"
+
+    lid = slide_lid(part, wall_thickness=wall_thickness, tolerance=box_slide_tolerance, top_offset=top_offset, thumb_radius=thumb_radius, x_straighten_distance=x_straighten_distance, divot_radius=box_divot_radius)
+    lid.label = "lid"
+    
+    box_assembly = Compound(label="slide box", children=pack([box_part.part, lid], padding=5, align_z=True))
+    
+    return box_assembly
+
+def go_slide_box(part: Part, wall_thickness: float = 2, top_offset: float=0, thumb_radius:float=5, x_straighten_distance: float=0) -> Compound:
+    box = slide_box(part, wall_thickness=wall_thickness, top_offset=top_offset, thumb_radius=thumb_radius, x_straighten_distance=x_straighten_distance)
+    
+    with BuildPart() as box_part:
+        add(box.children[0])
+        with BuildPart(Location((gobox_depth/2+wall_thickness,gobox_width+wall_thickness,gobox_height+wall_thickness), (0,0,0)), mode=Mode.SUBTRACT) as cut:
+            Box(gobox_hook_width, gobox_hook_width, gobox_hook_width, align=(Align.CENTER, Align.CENTER, Align.MAX))
+        cut_edges = box_part.edges() \
+            .filter_by_position(Axis.Z, minimum=gobox_height-gobox_hook_width, maximum=gobox_height-.01) \
+            .filter_by_position(Axis.X, minimum=gobox_depth/2+wall_thickness-gobox_hook_width/2-.1, 
+                                maximum=gobox_depth/2+wall_thickness+gobox_hook_width/2+.1)
+        fillet(cut_edges, box_part.part.max_fillet(cut_edges, max_iterations=100))
+    
+    with BuildPart() as lid:
+        add(box.children[1])
+        with BuildPart(Location((lid.part.bounding_box().center().X,gobox_width+wall_thickness*2,0), (0,0,0)), mode=Mode.SUBTRACT) as cut:
+            Box(gobox_hook_width, gobox_hook_width, gobox_hook_width, align=(Align.CENTER, Align.MAX, Align.CENTER))
+        cut_edges = lid.edges() \
+            .filter_by_position(Axis.X, minimum=lid.part.bounding_box().center().X-gobox_hook_width/2-.1, 
+                               maximum=lid.part.bounding_box().center().X+gobox_hook_width/2+.1) \
+            .filter_by_position(Axis.Y, minimum=gobox_width+wall_thickness-gobox_hook_width-.1,
+                               maximum=gobox_width+wall_thickness)
+
+        fillet(cut_edges, lid.part.max_fillet(cut_edges, max_iterations=100))
+    box_part.part.label = "box"
+    lid.part.label = "lid"
+    box_assembly = Compound(label="slide box", children=pack([box_part.part, lid.part], padding=5, align_z=True))
+    
+    return box_assembly
+
+
+def full_exterior() -> Part:
     with BuildPart() as gobox:
         Box(gobox_depth+box_wall*2,gobox_width+box_wall*2,
-            gobox_height/2+box_wall,
+            gobox_height+box_wall,
             align=(Align.CENTER, Align.CENTER, Align.MIN))
         fillet(gobox.edges().filter_by(Axis.Z), gobox_radius+box_wall)
         chamfer(gobox.faces().sort_by(Axis.Z)[-1].edges(), box_wall)
-        with BuildPart(mode=Mode.SUBTRACT):
-            add(half_ring(cut=True))
-        with BuildPart(Plane.XY.offset(-box_wall)):
-            add(half_ring())
-
+        chamfer(gobox.faces().sort_by(Axis.Z)[0].edges(), box_wall)
+        
     part = gobox.part
     return part
 
-def half_ring(cut=False) -> Part:
-    adjustor = box_tolerance if cut else -box_tolerance
-    with BuildPart() as exterior:
-        Box(gobox_depth+box_wall*2,gobox_width+box_wall*2,
-            box_wall,
-            align=(Align.CENTER, Align.CENTER, Align.MIN))
-        fillet(exterior.edges().filter_by(Axis.Z), gobox_radius+box_wall)
-        with BuildPart(mode=Mode.SUBTRACT) as interior:
-            Box(gobox_depth+box_wall-adjustor,gobox_width+box_wall-adjustor,
-                box_wall,
-                align=(Align.CENTER, Align.CENTER, Align.MIN))
-            fillet(interior.edges().filter_by(Axis.Z), gobox_radius+(box_wall-adjustor)/2)
-            Box(gobox_depth*2,gobox_width*2,
-                box_wall,
-                align=(Align.MIN, Align.CENTER, Align.MIN))
-            Box(gobox_depth-gobox_radius*2, gobox_width*2,
-                box_wall,
-                align=(Align.CENTER, Align.CENTER, Align.MIN))
-    part = exterior.part
-    if cut:
-        part = part.rotate(Axis.Z, 180)
-    part.label="half ring"
-    return part        
 
-def top_part():
-    with BuildPart() as half_case:
-        add(half_exterior())
-        with BuildPart(mode=Mode.SUBTRACT):
-            add(half_go())
-        with BuildPart(Location((0,gobox_width/2,0))):
-            add(tongue())
-        with BuildPart(Location((0,-gobox_width/2-box_wall,0),(0,180,0)), mode=Mode.SUBTRACT):
-            add(tongue(inside=True))
-    part = half_case.part.rotate(Axis.Y, 180).move(Location((0,0,gobox_height/2+box_wall)))
-    return part
-
-def newtongue(inside=False):
-    clip_adjustor = clip_tolerance if inside else -clip_tolerance
-    side_adjustor = box_tolerance if inside else -box_tolerance
-    with BuildPart() as lofted:
-        Box(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, box_wall, align=(Align.CENTER, Align.MIN, Align.MIN))
-        fillet(lofted.faces().sort_by(Axis.Y)[-1].edges().filter_by(Axis.Z), gobox_radius/2)
-    for x in lofted.faces()-lofted.faces().filter_by(Axis.Z)-lofted.faces().sort_by(Axis.Y)[0:1]:
-        print(x)
-        extrude(x, amount=box_wall/2, taper=45)
-    show(lofted, lofted.faces()-lofted.faces().filter_by(Axis.Z)-lofted.faces().sort_by(Axis.Y)[0:1])
-    part = lofted.part
-    part.label = "groove" if inside else "tongue"
-    return part
-
-def tongue(inside=False):
-    clip_adjustor = clip_tolerance if inside else -clip_tolerance
-    side_adjustor = box_tolerance if inside else -box_tolerance
-    
-    with BuildPart() as lofted:
-        with BuildPart() as layer1:
-            with BuildSketch() as base:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
-                fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
-            with BuildSketch(Plane.XY.offset(box_wall/4)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
-                fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
-            loft()
-        with BuildPart() as layer2:
-            with BuildSketch(Plane.XY.offset(box_wall/4)) as base:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
-                fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
-            with BuildSketch(Plane.XY.offset(box_wall/2)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor-box_wall/2, gobox_height/4+side_adjustor-box_wall/4, align=(Align.CENTER, Align.MIN))
-                fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2-box_wall/8)
-            loft()
-        with BuildPart() as layer3:
-            with BuildSketch(Plane.XY.offset(box_wall/2)) as base:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor-box_wall/2, gobox_height/4+side_adjustor-box_wall/4, align=(Align.CENTER, Align.MIN))
-                fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2-box_wall/8)
-            with BuildSketch(Plane.XY.offset(box_wall*.75)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
-                fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
-            loft()
-        with BuildPart() as layer4:
-            with BuildSketch(Plane.XY.offset(box_wall*.75)) as base:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
-                fillet(base.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
-            with BuildSketch(Plane.XY.offset(box_wall)) as mid:
-                Rectangle(gobox_depth-gobox_radius*2+side_adjustor, gobox_height/4+side_adjustor, align=(Align.CENTER, Align.MIN))
-                fillet(mid.edges().sort_by(Axis.Y)[-1].vertices(), gobox_radius/2)
-            loft()
-        with BuildPart(Location((0,box_wall*3,box_wall/2))) as dots:
-            with GridLocations(gobox_depth-gobox_radius*2+side_adjustor-box_wall/2,0,2,1):
-                Sphere(radius=box_wall/3+clip_adjustor)
-
-
-    part = lofted.part.rotate(Axis.X,-90)
-    return part
-
-
-def bottom_part() -> Part:
-    with BuildPart() as bottom:
-        add(top_part().mirror(Plane.YZ))
-        with BuildPart(Location((0,gobox_width/2+box_wall,0), (0,0,0)), mode=Mode.SUBTRACT) as cut:
-            Box(gobox_hook_width, gobox_hook_width, gobox_hook_width, align=(Align.CENTER, Align.MAX, Align.MIN))
-        cut_edges = bottom.edges().filter_by_position(Axis.Y, minimum=gobox_width/2-(gobox_depth-gobox_radius*2), maximum=gobox_width/2+box_wall).filter_by_position(Axis.X, minimum=-gobox_hook_width/2-.1, maximum=gobox_hook_width/2+.1).filter_by_position(Axis.Z, minimum=-1, maximum=gobox_hook_width*2)
-        fillet(cut_edges, bottom.part.max_fillet(cut_edges, max_iterations=100))
-    part = bottom.part
-    part.label = "bottom shell"
-    return part
-
-top_shell = top_part()
-bottom_shell = bottom_part()
-show(top_shell, bottom_shell.move(Location((gobox_depth+box_wall*3,0,0))))
-export_stl(top_shell, '../stl/top_shell.stl')
-export_stl(bottom_shell, '../stl/bottom_shell.stl')
+shell = go_slide_box(full_exterior(), wall_thickness=box_wall, x_straighten_distance=gobox_radius)
+show(shell, reset_camera=Camera.KEEP)
+export_stl(shell.children[0], 'stl/box.stl')
+export_stl(shell.children[1], 'stl/lid.stl')
+# top_shell = top_part()
+# bottom_shell = bottom_part()
+# show(top_shell, bottom_shell.move(Location((gobox_depth+box_wall*3,0,0))))
+# export_stl(top_shell, '../stl/top_shell.stl')
+# export_stl(bottom_shell, '../stl/bottom_shell.stl')
