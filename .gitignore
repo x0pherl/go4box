@@ -1,8 +1,7 @@
+#ignore directory store
+.DS_Store
+
 # ignore build123d binary output
-*.stl
-*.step
-stl/*
-step/*
 renders/*
 build-configs/*
 
